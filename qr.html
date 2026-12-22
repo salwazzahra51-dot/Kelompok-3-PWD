@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Buat QR Meja | WARMANGJI</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=DM+Sans:wght@400;700&display=swap" rel="stylesheet">
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <style>
+    :root { --bg: #0f3b3a; --paper: #fbfaf6; --ink: #12302f; --accent: #f2b705; --line: #dfe6e3; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "DM Sans", system-ui, sans-serif;
+      background: var(--bg); color: #fff; padding: 28px 18px 48px;
+    }
+    .page { max-width: 900px; margin: 0 auto; }
+    h1 { font-family: "Bricolage Grotesque", Georgia, serif; font-weight: 800; font-size: 1.7rem; }
+    .lead { color: #b9d1cc; margin: 8px 0 22px; max-width: 60ch; line-height: 1.5; }
+
+    .panel { background: var(--paper); color: var(--ink); border-radius: 16px; padding: 18px; display: grid; gap: 14px; }
+    label { font-weight: 700; font-size: .9rem; display: block; margin-bottom: 4px; }
+    input {
+      width: 100%; font: inherit; padding: 10px 12px; border: 2px solid var(--line);
+      border-radius: 12px; color: var(--ink); background: #fff;
+    }
+    .row { display: grid; grid-template-columns: 1fr 140px; gap: 12px; }
+    .buttons { display: flex; gap: 10px; flex-wrap: wrap; }
+    button {
+      font: inherit; font-weight: 700; cursor: pointer; border: 0;
+      padding: 12px 18px; border-radius: 12px; background: var(--accent); color: #0a2b2a;
+    }
+    button.secondary { background: transparent; border: 2px solid var(--line); color: var(--ink); }
+    button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .warn { font-size: .9rem; color: #8a5a00; background: #fff4d6; padding: 10px 12px; border-radius: 12px; }
+    .warn[hidden] { display: none; }
+
+    .grid { margin-top: 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+    .card {
+      background: #fff; color: #000; border-radius: 16px; padding: 18px;
+      display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center;
+      break-inside: avoid;
+    }
+    .brand { font-family: "Bricolage Grotesque", Georgia, serif; font-weight: 800; font-size: 1.1rem; }
+    .table { font-weight: 700; font-size: 1.4rem; }
+    .step { font-weight: 700; font-size: .95rem; }
+    .qr img, .qr canvas { display: block; }
+    .pay {
+      width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px;
+      border-top: 2px dashed #bbb; padding-top: 12px;
+    }
+    .qris { display: block; width: 100%; max-width: 250px; height: auto; }
+
+    @media print {
+      body { background: #fff; color: #000; padding: 0; }
+      .no-print { display: none !important; }
+      .grid { margin: 0; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+      .card { border: 1px solid #ccc; }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="page">
+    <div class="no-print">
+      <h1>Buat QR code meja</h1>
+      <p class="lead">Setiap kartu berisi QR menu dengan nomor meja dan QRIS untuk membayar.</p>
+
+      <div class="panel">
+        <div class="row">
+          <div>
+            <label for="base-url">Alamat halaman pesan (harus online)</label>
+            <input id="base-url" type="url" placeholder="https://namasitus.com/order.html">
+          </div>
+          <div>
+            <label for="count">Jumlah meja</label>
+            <input id="count" type="number" min="1" max="100" value="10">
+          </div>
+        </div>
+
+        <p class="warn" id="warn" hidden>
+          Alamat ini hanya bisa dibuka di komputer Anda sendiri. Agar QR bisa di-scan pelanggan,
+          upload situs ke internet dulu (misalnya Netlify atau GitHub Pages), lalu isi alamat online-nya di atas.
+        </p>
+
+        <div class="buttons">
+          <button id="generate" type="button">Buat QR code</button>
+          <button id="print" class="secondary" type="button">Cetak</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid" id="grid"></div>
+  </main>
+
+  <script>
+    // Gambar QRIS, simpan di folder yang sama dengan file ini
+    const QRIS_SRC = "qris.png";
+
+    const $ = (id) => document.getElementById(id);
+
+    // Alamat bawaan: order.html di folder yang sama dengan halaman ini
+    $("base-url").value = new URL("order.html", location.href).href;
+
+    function isLocal(url) {
+      return /^file:|localhost|127\.0\.0\.1|^http:\/\/192\.168\./.test(url);
+    }
+
+    function generate() {
+      const base = $("base-url").value.trim();
+      const count = Math.min(100, Math.max(1, parseInt($("count").value, 10) || 1));
+      $("warn").hidden = !isLocal(base);
+
+      const grid = $("grid");
+      grid.innerHTML = "";
+
+      for (let i = 1; i <= count; i++) {
+        const link = new URL(base);
+        link.searchParams.set("meja", i);
+
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <div class="brand">WARMANGJI</div>
+          <div class="table">Meja ${i}</div>
+          <div class="step">Scan untuk lihat menu dan memesan</div>
+          <div class="qr"></div>
+          <div class="pay">
+            <div class="step">Scan untuk membayar</div>
+            <img class="qris" src="${QRIS_SRC}" alt="QRIS pembayaran">
+          </div>`;
+        grid.appendChild(card);
+
+        new QRCode(card.querySelector(".qr"), {
+          text: link.href,
+          width: 160,
+          height: 160,
+          correctLevel: QRCode.CorrectLevel.M,
+        });
+      }
+    }
+
+    $("generate").addEventListener("click", generate);
+    $("print").addEventListener("click", () => window.print());
+    generate();
+  </script>
+</body>
+</html>
